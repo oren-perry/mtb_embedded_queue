@@ -1,0 +1,42 @@
+name: Publish page
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  # deploy-pages looks the uploaded artifact up through the Actions API.
+  actions: read
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      # With the secret set, visitors need no sign-in: the published copy carries a token that
+      # may only touch this repository's issues. Without it the page asks each visitor for one.
+      - name: Put the shared token into the published copy
+        env:
+          PAGE_TOKEN: ${{ secrets.JUKEBOX_PAGE_TOKEN }}
+        run: |
+          if [ -n "$PAGE_TOKEN" ]; then
+            sed -i "s/__JUKEBOX_TOKEN__/$PAGE_TOKEN/" docs/index.html
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs
+      - id: deploy
+        uses: actions/deploy-pages@v4

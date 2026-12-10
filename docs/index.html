@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Office Jukebox</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎵</text></svg>">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  :root { --bg: #0c0c12; --card: #181822; --line: #2a2a38; --text: #f3f3f6; --dim: #9a9aab; --gold: #ffd23f; --ink: #15130a; }
+  body { background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", "Noto Sans", Arial, sans-serif; min-height: 100vh; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 20px 16px 60px; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  header h1 { font-size: 20px; flex: 1; letter-spacing: -.2px; }
+  header h1 span { color: var(--gold); }
+  #me { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--dim); }
+  #me img { width: 26px; height: 26px; border-radius: 50%; }
+  #me input { width: 170px; padding: 9px 12px; font-size: 15px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 99px; padding: 9px 18px; cursor: pointer; background: var(--gold); color: var(--ink); flex: none; }
+  button.ghost { background: rgba(255,255,255,.1); color: var(--text); }
+  button.link { background: none; color: var(--dim); padding: 4px 6px; font-weight: 400; font-size: 13px; }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=text], input[type=password], input[type=search] { width: 100%; background: var(--card); border: 1px solid var(--line); color: inherit; border-radius: 12px; padding: 14px 16px; font: inherit; font-size: 17px; }
+  input:focus { outline: 2px solid var(--gold); outline-offset: -1px; }
+  h2 { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--dim); margin: 30px 0 10px; }
+
+  #hero { position: relative; overflow: hidden; border-radius: 22px; background: var(--card); }
+  #heroBg { position: absolute; inset: -30%; background: center/cover no-repeat; filter: blur(50px) saturate(1.5); opacity: .55; transition: background-image .8s; }
+  #heroIn { position: relative; display: flex; gap: 20px; padding: 22px; background: linear-gradient(120deg, rgba(10,10,16,.72), rgba(10,10,16,.35)); align-items: center; }
+  #art { width: 168px; height: 168px; border-radius: 14px; object-fit: cover; background: #23232f; box-shadow: 0 12px 40px rgba(0,0,0,.5); flex: none; }
+  #info { flex: 1; min-width: 0; text-align: left; }
+  #title { font-size: 26px; font-weight: 750; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #artist { color: rgba(255,255,255,.75); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #by { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 4px 12px 4px 4px; border-radius: 99px; background: rgba(255,255,255,.14); font-size: 13px; max-width: 100%; }
+  #by.request { background: var(--gold); color: var(--ink); font-weight: 600; }
+  #by span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #bar { height: 5px; border-radius: 5px; background: rgba(255,255,255,.2); margin-top: 16px; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: #fff; border-radius: 5px; transition: width 1s linear; }
+  #times { display: flex; justify-content: space-between; font-size: 12px; color: rgba(255,255,255,.6); margin-top: 5px; font-variant-numeric: tabular-nums; }
+  #controls { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  #vol { flex: 1; min-width: 60px; accent-color: var(--gold); }
+  #controls svg { width: 18px; height: 18px; fill: rgba(255,255,255,.7); flex: none; }
+
+  ul { list-style: none; padding: 0; }
+  li { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 12px; }
+  li:hover { background: var(--card); }
+  li > img { width: 50px; height: 50px; border-radius: 8px; object-fit: cover; background: var(--card); flex: none; }
+  .meta { flex: 1; min-width: 0; }
+  .meta div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t { font-weight: 600; }
+  .a { font-size: 14px; color: var(--dim); }
+  .r { font-size: 13px; color: var(--gold); display: flex; align-items: center; gap: 5px; }
+  li.radio { opacity: .6; }
+  li.radio .r { color: var(--dim); }
+  .empty { color: var(--dim); padding: 8px; }
+  #hint { font-size: 13px; color: var(--dim); margin-top: 8px; min-height: 18px; }
+
+  #status { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; background: #fff; color: #111; padding: 10px 18px; border-radius: 99px; font-size: 14px; font-weight: 600; transition: .3s; max-width: 92vw; text-align: center; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+  #status.show { transform: translate(-50%, 0); opacity: 1; }
+  #status.bad { background: #ff6b5e; color: #fff; }
+  #offline { display: none; background: #3a2a12; color: #ffcf8a; border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; font-size: 14px; }
+
+  #login { max-width: 520px; margin: 8vh auto 0; }
+  #login h1 { font-size: 30px; margin-bottom: 8px; }
+  #login h1 span { color: var(--gold); }
+  #login p, #login ol { color: var(--dim); margin: 10px 0; }
+  #login ol { padding-left: 20px; }
+  #login li { display: list-item; padding: 3px 0; }
+  #login li:hover { background: none; }
+  #login a { color: var(--gold); }
+  #login code { background: var(--card); padding: 1px 6px; border-radius: 5px; color: var(--text); }
+  #login form { display: flex; gap: 10px; margin-top: 16px; }
+  #loginMsg { color: #ff8a7e; min-height: 22px; margin-top: 10px; font-size: 14px; }
+  #settings { background: var(--card); border-radius: 18px; padding: 4px 18px 18px; margin-bottom: 18px; }
+  #settings h2 { margin-top: 18px; }
+  #settings li { padding: 8px 0; }
+  #settings li:hover { background: none; }
+  #sysMsg { color: var(--gold); font-size: 14px; margin-top: 10px; min-height: 20px; }
+  .tag { font-size: 12px; color: var(--ink); background: var(--gold); border-radius: 99px; padding: 2px 9px; font-weight: 600; flex: none; }
+  #pcb { position: fixed; inset: 0; width: 100%; height: 100%; opacity: .09; pointer-events: none; z-index: -1; }
+  #pcb path { fill: none; stroke: var(--gold); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #pcb circle { fill: var(--bg); stroke: var(--gold); stroke-width: 2; }
+  #artBox { position: relative; flex: none; }
+  #pausedTag { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font: 700 15px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 5px; color: var(--gold); }
+  .paused #art { filter: brightness(.35) grayscale(.6); }
+  .paused #pausedTag { display: flex; }
+  .paused #bar i { background: var(--gold); }
+  .face { width: 22px; height: 22px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; background: rgba(0,0,0,.25); font-size: 12px; font-weight: 700; object-fit: cover; }
+  .r .face { width: 16px; height: 16px; font-size: 10px; background: rgba(255,210,63,.2); }
+  .switch { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+  .switch .meta { flex: 1; }
+  .stepper { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+  .stepper button { padding: 6px 14px; }
+  [hidden] { display: none !important; }
+  .switch .meta div { white-space: normal; }
+  @media (max-width: 560px) {
+    .wrap { padding-top: 14px; }
+    header h1 { font-size: 18px; white-space: nowrap; }
+    #me { flex: 1; min-width: 0; justify-content: flex-end; }
+    #me span { display: none; }
+    #me input { width: auto; flex: 1; min-width: 0; }
+    #heroIn { flex-wrap: wrap; gap: 14px; padding: 16px; }
+    #art { width: 96px; height: 96px; border-radius: 10px; }
+    #title { font-size: 20px; }
+    #info { display: contents; }
+    #info > #title, #info > #artist, #info > #by { margin-left: 110px; }
+    #artBox { position: absolute; left: 16px; top: 16px; }
+    #heroIn { display: block; min-height: 128px; }
+    #title { margin-top: 0; }
+    #by { max-width: calc(100% - 110px); }
+    #bar { margin-top: 22px; }
+    .stepper button { padding: 6px 10px; }
+  }
+</style>
+</head>
+<body>
+<svg id="pcb" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice"></svg>
+<div class="wrap">
+  <section id="login" hidden>
+    <h1>Office <span>Jukebox</span></h1>
+    <p>Pick what plays on the office TV. This page talks to the jukebox through GitHub, so it needs a token from your GitHub account once; it is kept in this browser only and sent only to api.github.com.</p>
+    <ol>
+      <li><a id="tokenLink" target="_blank" rel="noopener">Create a fine-grained token</a>: resource owner <code id="ownerName"></code>, only the <code id="repoName"></code> repository, permission <b>Issues: Read and write</b>.</li>
+      <li>Paste it here.</li>
+    </ol>
+    <form id="loginForm"><input id="token" type="password" placeholder="github_pat_…" autocomplete="off"><button>Sign in</button></form>
+    <div id="loginMsg"></div>
+  </section>
+
+  <section id="app" hidden>
+    <header>
+      <h1>Office <span>Jukebox</span></h1>
+      <div id="me"></div>
+      <button id="gear" class="ghost" title="Jukebox settings">Settings</button>
+    </header>
+    <div id="offline">The jukebox is not answering. Requests you send now will play when it is back.</div>
+
+    <div id="settings" hidden>
+      <h2>Sound output</h2>
+      <ul id="outputs"></ul>
+      <h2>Bluetooth speakers</h2>
+      <ul id="btDevices"></ul>
+      <button id="btScan" class="ghost">Search for devices</button>
+      <div id="sysMsg"></div>
+      <h2>Playback</h2>
+      <div class="switch">
+        <div class="meta"><div class="t">Radio</div><div class="a" id="radioHelp">Keeps playing songs like today's requests when the queue is empty.</div></div>
+        <button id="radioToggle" class="ghost"></button>
+      </div>
+      <div class="switch">
+        <div class="meta"><div class="t">Lyrics timing</div><div class="a">If the words on the TV run ahead of the sound, press Later.</div></div>
+        <div class="stepper"><button id="lyrLater" class="ghost">Later</button><span id="lyrValue"></span><button id="lyrEarlier" class="ghost">Earlier</button></div>
+      </div>
+    </div>
+
+    <div id="hero">
+      <div id="heroBg"></div>
+      <div id="heroIn">
+        <div id="artBox"><img id="art" alt=""><div id="pausedTag">PAUSED</div></div>
+        <div id="info">
+          <div id="title" dir="auto"></div>
+          <div id="artist" dir="auto"></div>
+          <div id="by"></div>
+          <div id="bar"><i></i></div>
+          <div id="times"><span id="tpos"></span><span id="tdur"></span></div>
+          <div id="controls">
+            <button id="pause" class="ghost">Pause</button>
+            <button id="skip" class="ghost">Skip</button>
+            <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+            <input id="vol" type="range" min="0" max="100" title="Volume">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <h2>Add a song</h2>
+    <form id="searchForm"><input id="q" type="search" placeholder="Song, artist or YouTube link" autocomplete="off"></form>
+    <div id="hint"></div>
+    <ul id="results"></ul>
+
+    <h2>Up next</h2>
+    <ul id="queue"></ul>
+
+    <h2>Recently played</h2>
+    <ul id="history"></ul>
+  </section>
+</div>
+<div id="status"></div>
+
+<script>
+// The repository whose issues link this page to the jukebox (see jukebox/github.py).
+const REPO = new URLSearchParams(location.search).get("repo") || "oren-perry/mtb_embedded_queue";
+const API = "https://api.github.com";
+// Replaced at publish time by a token limited to this repository's issues (see the Pages
+// workflow). While it is still the placeholder, each visitor signs in with a token of their own.
+const SHARED_TOKEN = "__JUKEBOX_TOKEN__";
+const SHARED = !SHARED_TOKEN.startsWith("__");
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+const POLL_MS = 3000, OFFLINE_AFTER_S = 150;
+const $ = id => document.getElementById(id);
+
+// Tells the jukebox's answers to this browser apart from everyone else's.
+let clientId = null;
+let token = null, me = null, issues = null, state = null, etag = null;
+let seenEventsUntil = Date.now() / 1000 - 5, volumeHeld = false, searchTimer, searchSeq = 0;
+// Controls show the wanted value at once; the jukebox's own answer takes over when it arrives.
+let wanted = {};
+
+const store = {
+  get(key) { try { return localStorage.getItem(key); } catch (e) { return null; } },
+  set(key, value) { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch (e) {} },
+};
+
+async function gh(method, path, body, headers = {}) {
+  const resp = await fetch(API + path, {
+    method, cache: "no-store", body: body ? JSON.stringify(body) : undefined,
+    headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...headers },
+  });
+  if (resp.status === 304) return { status: 304, headers: resp.headers };
+  const data = resp.status === 204 ? null : await resp.json().catch(() => null);
+  if (!resp.ok) throw Object.assign(new Error((data && data.message) || "GitHub error " + resp.status), { status: resp.status });
+  return { status: resp.status, data, headers: resp.headers };
+}
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) { node.textContent = text; node.dir = "auto"; }
+  return node;
+}
+function img(src) { const node = el("img"); node.src = src || BLANK; node.alt = ""; return node; }
+const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+
+let statusTimer;
+function status(text, bad, sticky) {
+  $("status").textContent = text;
+  $("status").className = "show" + (bad ? " bad" : "");
+  clearTimeout(statusTimer);
+  if (!sticky) statusTimer = setTimeout(() => $("status").className = "", 5000);
+}
+
+// ---- sign-in ----------------------------------------------------------------
+
+function showLogin(message) {
+  const [owner, repo] = REPO.split("/");
+  $("ownerName").textContent = owner; $("repoName").textContent = repo;
+  $("tokenLink").href = "https://github.com/settings/personal-access-tokens/new?name=Office+Jukebox&description=Song+requests+for+the+office+TV"
+    + "&target_name=" + encodeURIComponent(owner) + "&expires_in=366&issues=write";
+  $("loginMsg").textContent = message || "";
+  $("login").hidden = false; $("app").hidden = true;
+}
+
+async function signIn(candidate) {
+  token = candidate;
+  try {
+    me = (await gh("GET", "/user")).data;
+    const list = (await gh("GET", `/repos/${REPO}/issues?state=open&per_page=100`)).data;
+    const number = title => (list.filter(i => i.title === title && !i.pull_request).pop() || {}).number;
+    issues = { state: number("Jukebox state"), commands: number("Jukebox commands") };
+    if (!issues.state || !issues.commands) throw new Error("The jukebox has not set up its link in this repository yet.");
+  } catch (e) {
+    token = null;
+    const text = e.status === 401 ? "GitHub did not accept that token."
+      : e.status === 404 || e.status === 403 ? `That token cannot read ${REPO}. Give it access to that repository (Issues: Read and write); organisation tokens may also need an admin's approval or SSO authorisation.`
+      : e.message;
+    showLogin(text);
+    return;
+  }
+  $("login").hidden = true; $("app").hidden = false;
+  if (SHARED) {
+    clientId = store.get("jukebox-client") || Math.random().toString(36).slice(2, 10);
+    store.set("jukebox-client", clientId);
+    const name = el("input"); name.id = "name"; name.type = "text"; name.placeholder = "Your name"; name.maxLength = 40;
+    name.value = store.get("jukebox-name") || "";
+    name.oninput = () => store.set("jukebox-name", name.value.trim());
+    $("me").replaceChildren(name);
+  } else {
+    clientId = me.login;
+    store.set("jukebox-token", token);
+    const out = el("button", "link", "Sign out");
+    out.onclick = () => { store.set("jukebox-token", null); location.reload(); };
+    $("me").replaceChildren(img(me.avatar_url), el("span", "", me.name || me.login), out);
+  }
+  poll();
+  setInterval(() => { if (!document.hidden) poll(); }, POLL_MS);
+  setInterval(tick, 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+}
+
+$("loginForm").onsubmit = e => { e.preventDefault(); const value = $("token").value.trim(); if (value) signIn(value); };
+
+// ---- state from the jukebox -------------------------------------------------------
+
+let polling = false;
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    // An unchanged issue answers 304, which costs nothing against GitHub's rate limit.
+    const resp = await gh("GET", `/repos/${REPO}/issues/${issues.state}`, null, etag ? { "If-None-Match": etag } : {});
+    if (resp.status !== 304) {
+      etag = resp.headers.get("ETag");
+      const body = resp.data.body || "";
+      state = JSON.parse(body.slice(body.indexOf("{"), body.lastIndexOf("}") + 1) || "{}");
+      wanted = {};
+      render();
+      for (const event of state.events || []) {
+        if (event.at > seenEventsUntil && (event.user === clientId || event.user === "*")) status(event.text, !event.ok);
+      }
+      seenEventsUntil = Math.max(seenEventsUntil, ...(state.events || []).map(e => e.at));
+    }
+  } catch (e) {
+    if (e.status === 401 && !SHARED) { store.set("jukebox-token", null); location.reload(); }
+  } finally { polling = false; }
+}
+
+function face(item) {
+  if (item.avatar) { const node = img(item.avatar); node.className = "face"; return node; }
+  return el("span", "face", item.requester ? item.requester.trim()[0].toUpperCase() : "♪");
+}
+
+function who(item) {
+  const box = el("div", "r");
+  if (item.requester) box.append(face(item));
+  box.append(el("span", "", item.requester || item.note || "Radio"));
+  return box;
+}
+
+function row(track, sub, action, cls) {
+  const li = el("li", cls);
+  const meta = el("div", "meta");
+  meta.append(el("div", "t", track.title), el("div", "a", [track.artist, track.duration ? fmt(track.duration) : ""].filter(Boolean).join(" · ")));
+  if (sub) meta.append(sub);
+  li.append(img(track.thumb), meta);
+  if (action) li.append(action);
+  return li;
+}
+
+function render() {
+  if (!state || !("queue" in state)) return;
+  const cur = state.current, loading = state.loading, paused = wanted.paused ?? state.paused;
+  const shown = cur || loading;
+  document.body.classList.toggle("paused", paused && !!shown);
+  $("art").src = (shown && shown.thumb) || BLANK;
+  $("heroBg").style.backgroundImage = shown && shown.thumb ? `url("${shown.thumb}")` : "";
+  $("title").textContent = shown ? shown.title : "Nothing is playing";
+  $("artist").textContent = cur ? cur.artist : loading ? loading.artist + " · getting it ready…"
+    : state.radio === false ? "Radio is off. Add a song below and it starts right away." : "Add a song below and it starts right away.";
+  $("by").hidden = !shown;
+  if (shown) {
+    $("by").className = shown.source;
+    $("by").replaceChildren(face(shown), el("span", "", shown.requester ? "Requested by " + shown.requester : shown.note || "Radio"));
+  }
+  $("tdur").textContent = cur ? fmt(cur.duration) : "";
+  $("pause").textContent = paused ? "Resume" : "Pause";
+  $("pause").disabled = !shown && !state.queue.length;
+  $("skip").disabled = !cur;
+  $("vol").max = state.max_volume || 100;
+  if (!volumeHeld) $("vol").value = wanted.volume ?? state.volume;
+  const again = (state.history || []).filter(t => !(cur && cur.id === t.id) && !state.queue.some(q => q.id === t.id)).slice(0, 6).map(t => {
+    const add = el("button", "ghost", "Again");
+    add.onclick = () => request(null, t.title, add, t.id);
+    return row(t, null, add);
+  });
+  $("history").replaceChildren(...(again.length ? again : [el("li", "empty", "Nothing yet.")]));
+
+  const rows = state.queue.map(item => {
+    const remove = el("button", "ghost", "Remove");
+    remove.onclick = () => { remove.disabled = true; send({ cmd: "remove", qid: item.qid }); };
+    return row(item, who(item), remove);
+  });
+  if (state.radio_next) rows.push(row(state.radio_next, who(state.radio_next), null, "radio"));
+  $("queue").replaceChildren(...(rows.length ? rows : [el("li", "empty", "Nothing queued - your pick plays next.")]));
+  renderSettings();
+  tick();
+}
+
+const OUTPUT_NAMES = { analog: "Headphone jack (AUX)", hdmi: "TV (HDMI)" };
+
+function settingRow(title, sub, ...actions) {
+  const li = el("li"), meta = el("div", "meta");
+  meta.append(el("div", "t", title));
+  if (sub) meta.append(el("div", "a", sub));
+  li.append(meta, ...actions);
+  return li;
+}
+
+function action(label, command, cls = "ghost") {
+  const button = el("button", cls, label);
+  button.onclick = () => { button.disabled = true; send(command); };
+  return button;
+}
+
+function renderSettings() {
+  const sys = state.system;
+  if (!sys) return;
+  const outputs = sys.outputs.map(o => settingRow(OUTPUT_NAMES[o.kind] || o.label, OUTPUT_NAMES[o.kind] ? o.label : "Bluetooth",
+    o.active ? el("span", "tag", "Playing here") : action("Use", { cmd: "output", id: o.id })));
+  $("outputs").replaceChildren(...(outputs.length ? outputs : [el("li", "empty", "The jukebox reports no sound outputs.")]));
+  const bt = sys.bluetooth;
+  const devices = bt.devices.map(d => {
+    const buttons = d.connected ? [action("Disconnect", { cmd: "bt_disconnect", mac: d.mac })] : [action("Connect", { cmd: "bt_connect", mac: d.mac }, "")];
+    if (d.paired) buttons.push(action("Forget", { cmd: "bt_forget", mac: d.mac }));
+    return settingRow(d.name, d.connected ? "Connected" : d.paired ? "Paired, not connected" : "Not paired yet", ...buttons);
+  });
+  const none = bt.available ? "No devices yet. Put the speaker in pairing mode and search." : "This jukebox has no working Bluetooth adapter.";
+  $("btDevices").replaceChildren(...(devices.length ? devices : [el("li", "empty", none)]));
+  $("btScan").disabled = !bt.available || bt.scanning;
+  $("btScan").textContent = bt.scanning ? "Searching…" : "Search for devices";
+  $("sysMsg").textContent = sys.message || "";
+  const radio = wanted.radio ?? state.radio;
+  $("radioToggle").textContent = radio ? "On" : "Off";
+  $("radioToggle").className = radio ? "" : "ghost";
+  const [from, to] = (state.radio_hours || "0-24").split("-");
+  $("radioHelp").textContent = "Keeps playing songs like today's requests when the queue is empty"
+    + (state.radio_hours && state.radio_hours !== "0-24" ? `, between ${from}:00 and ${to}:00.` : ".");
+  const trim = state.lyrics_trim || 0;
+  $("lyrValue").textContent = (trim > 0 ? "+" : "") + trim.toFixed(1) + " s";
+}
+
+// The same circuit board as on the TV, drawn once and left still.
+function drawBoard() {
+  const NS = "http://www.w3.org/2000/svg", board = $("pcb"), G = 40;
+  const DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  let seed = 0x4d54;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  const node = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+  for (let n = 0; n < 34; n++) {
+    let x = Math.round(rnd() * 48) * G, y = Math.round(rnd() * 27) * G, dir = Math.floor(rnd() * 4) * 2, d = `M${x} ${y}`;
+    const start = [x, y];
+    for (let leg = 0, legs = 3 + Math.floor(rnd() * 4); leg < legs; leg++) {
+      const len = (2 + Math.floor(rnd() * 6)) * G;
+      x = Math.max(0, Math.min(1920, x + DIRS[dir][0] * len)); y = Math.max(0, Math.min(1080, y + DIRS[dir][1] * len));
+      d += ` L${x} ${y}`;
+      dir = (dir + (rnd() < .5 ? 1 : 7)) % 8;
+    }
+    board.append(node("path", { d }), node("circle", { cx: start[0], cy: start[1], r: 6 }), node("circle", { cx: x, cy: y, r: 6 }));
+  }
+}
+drawBoard();
+
+function tick() {
+  if (!state || !("queue" in state)) return;
+  const age = Date.now() / 1000 - state.at, cur = state.current;
+  $("offline").style.display = age > OFFLINE_AFTER_S ? "block" : "none";
+  const paused = wanted.paused ?? state.paused;
+  const pos = cur ? Math.min(cur.duration || 0, Math.max(0, state.pos + (paused ? 0 : age))) : 0;
+  $("bar").firstChild.style.width = cur && cur.duration ? pos / cur.duration * 100 + "%" : "0";
+  $("tpos").textContent = cur ? fmt(pos) : "";
+}
+
+// ---- commands to the jukebox ----------------------------------------------------
+
+async function send(command, sentText) {
+  try {
+    const name = SHARED ? $("name").value.trim() : undefined;
+    await gh("POST", `/repos/${REPO}/issues/${issues.commands}/comments`, { body: JSON.stringify({ ...command, from: clientId, name }) });
+    if (sentText) status(sentText);
+    setTimeout(poll, 2500);
+    return true;
+  } catch (e) {
+    status(e.status === 403 || e.status === 404 ? "Your token may not write to the repository (needs Issues: Read and write)." : e.message, true);
+    return false;
+  }
+}
+
+$("gear").onclick = () => { $("settings").hidden = !$("settings").hidden; };
+$("radioToggle").onclick = () => { wanted.radio = !(wanted.radio ?? state.radio); renderSettings(); send({ cmd: "radio", on: wanted.radio }); };
+$("lyrLater").onclick = () => send({ cmd: "lyrics_trim", delta: -0.1 });
+$("lyrEarlier").onclick = () => send({ cmd: "lyrics_trim", delta: 0.1 });
+$("btScan").onclick = () => { $("btScan").disabled = true; send({ cmd: "bt_scan" }); };
+$("pause").onclick = () => { wanted.paused = !(wanted.paused ?? state.paused); render(); send({ cmd: "pause", paused: wanted.paused }); };
+$("skip").onclick = () => { $("skip").disabled = true; send({ cmd: "skip" }, "Skipping…"); };
+$("vol").oninput = () => { volumeHeld = true; };
+$("vol").onchange = () => { volumeHeld = false; wanted.volume = +$("vol").value; send({ cmd: "volume", volume: wanted.volume }); };
+
+async function request(q, label, button, id) {
+  if (SHARED && !$("name").value.trim()) { status("Type your name first, so the TV can show who picked it.", true); $("name").focus(); return; }
+  if (button) button.disabled = true;
+  const ok = await send(id ? { cmd: "request", id } : { cmd: "request", q }, `Sent “${label}” to the jukebox…`);
+  if (button) { button.disabled = ok; if (ok) button.textContent = "Sent"; }
+}
+
+// Song suggestions come from the Deezer catalogue, which a browser can query without a key
+// (as JSONP); the jukebox then finds the same song on its own music source.
+let jsonpSeq = 0;
+function deezer(term) {
+  return new Promise((resolve, reject) => {
+    const name = "deezerCb" + ++jsonpSeq, script = document.createElement("script");
+    const done = () => { delete window[name]; script.remove(); clearTimeout(timer); };
+    const timer = setTimeout(() => { done(); reject(new Error("timeout")); }, 8000);
+    window[name] = data => { done(); resolve(data.data || []); };
+    script.onerror = () => { done(); reject(new Error("blocked")); };
+    script.src = `https://api.deezer.com/search?limit=8&output=jsonp&callback=${name}&q=${encodeURIComponent(term)}`;
+    document.head.append(script);
+  });
+}
+
+$("q").oninput = () => {
+  clearTimeout(searchTimer);
+  const q = $("q").value.trim(), seq = ++searchSeq;
+  if (!q || /^https?:\/\//.test(q)) { $("results").replaceChildren(); $("hint").textContent = q ? "Press Enter to send this link." : ""; return; }
+  searchTimer = setTimeout(async () => {
+    try {
+      const found = await deezer(q);
+      if (seq !== searchSeq) return;
+      $("hint").textContent = found.length ? "" : "No suggestions - press Enter to let the jukebox search for it.";
+      $("results").replaceChildren(...found.map(r => {
+        const track = { title: r.title, artist: r.artist.name, duration: r.duration, thumb: r.album && r.album.cover_medium };
+        const add = el("button", "", "Add");
+        add.onclick = () => request(`${r.artist.name} ${r.title}`, r.title, add);
+        return row(track, el("div", "a", (r.album && r.album.title) || ""), add);
+      }));
+    } catch (e) { if (seq === searchSeq) $("hint").textContent = "Suggestions are unavailable - press Enter to let the jukebox search for it."; }
+  }, 300);
+};
+$("searchForm").onsubmit = e => {
+  e.preventDefault();
+  const q = $("q").value.trim();
+  if (q) request(q, q).then(() => { $("q").value = ""; $("results").replaceChildren(); $("hint").textContent = ""; });
+};
+
+const saved = SHARED ? SHARED_TOKEN : store.get("jukebox-token");
+if (saved) signIn(saved); else showLogin();
+</script>
+</body>
+</html>
