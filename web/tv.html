@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Office Jukebox</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  :root { --gold: #ffd23f; --ink: #15130a; --mono: "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", Menlo, Consolas, monospace; }
+  html, body { height: 100%; overflow: hidden; background: #07080c; color: #fff; cursor: none;
+    font-family: "Inter", "Noto Sans", "Noto Sans Hebrew", "Helvetica Neue", Arial, sans-serif; }
+  /* A Pi's graphics chip cannot afford a full-screen blur or see-through layers that change every
+     frame, so the backdrop is a tiny copy of the cover stretched over the screen, and faint
+     things are drawn in faint colours instead of being faded as a whole. */
+  #bg { position: fixed; inset: -10%; background: center/cover no-repeat; opacity: .42; }
+  #shade { position: fixed; inset: 0; background: linear-gradient(110deg, rgba(6,7,12,.86), rgba(6,7,12,.6) 55%, rgba(6,7,12,.88)); }
+  #pcb { position: fixed; inset: 0; width: 100%; height: 100%; --trace: rgba(255,210,63,.16); }
+  #pcb path { fill: none; stroke: var(--trace); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #pcb .pad { fill: none; stroke: var(--trace); stroke-width: 2; }
+  #pcb .chip { fill: rgba(255,210,63,.01); stroke: var(--trace); stroke-width: 2; }
+  #pcb text { fill: var(--trace); font: 600 13px var(--mono); letter-spacing: 1px; }
+  #pulses { position: fixed; left: 50%; top: 50%; width: 1920px; height: 1080px; transform: translate(-50%, -50%) scale(var(--fit, 1)); pointer-events: none; }
+  #pulses i { position: absolute; left: 0; top: 0; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: rgba(255,240,190,.55);
+    offset-rotate: 0deg; animation: run linear infinite; will-change: offset-distance; }
+  @keyframes run { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+
+  main { position: relative; height: 100%; display: grid; grid-template-columns: 27vw 1fr 23vw; gap: 3vw; padding: 5vh 3vw 7vh; }
+
+  #now { display: flex; flex-direction: column; justify-content: center; min-width: 0; text-align: left; }
+  #artBox { position: relative; }
+  #art { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 1.2vw; background: #1a1b24;
+    box-shadow: 0 2vw 5vw rgba(0,0,0,.6); transition: filter .4s; }
+  #pausedTag { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    font: 700 2.2vw var(--mono); letter-spacing: .6vw; color: var(--gold); }
+  .paused #art { filter: brightness(.35) grayscale(.6); }
+  .paused #pausedTag { display: flex; }
+  #title { font-size: 2.3vw; line-height: 1.15; margin-top: 3.2vh; font-weight: 700;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #artist { font-size: 1.5vw; font-weight: 400; opacity: .75; margin-top: 1vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #by { align-self: flex-start; max-width: 100%; margin-top: 2.2vh; padding: .7vh 1.1vw .7vh .5vw; border-radius: 99vw; font-size: 1.15vw;
+    background: rgba(255,255,255,.14); display: flex; align-items: center; gap: .6vw; }
+  #by span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #by.request { background: var(--gold); color: var(--ink); font-weight: 600; }
+  .face { width: 1.9vw; height: 1.9vw; border-radius: 50%; flex: none; object-fit: cover; display: flex; align-items: center; justify-content: center;
+    background: rgba(0,0,0,.25); font-size: 1vw; font-weight: 700; }
+  #by.radio .face { background: none; }
+  #bar { height: .6vh; border-radius: 1vh; background: rgba(255,255,255,.2); margin-top: 3vh; overflow: hidden; }
+  /* The bar and the waveform cursor move by transform, once a second, with the compositor
+     gliding them in between: resizing or redrawing them every frame stalls the Pi. */
+  #bar i { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); transition: transform 1s linear; will-change: transform; }
+  .paused #bar i { background: var(--gold); }
+  #times { display: flex; justify-content: space-between; font: 1vw var(--mono); color: rgba(255,255,255,.6); margin-top: 1vh; }
+  /* The song title as it would look on a UART line (8N1, LSB first), for the logic-analyzer crowd. */
+  #uart { margin-top: 2.2vh; position: relative; }
+  #uart svg { display: block; width: 100%; height: 3.4vh; overflow: visible; }
+  #uart polyline { fill: none; stroke: rgba(255,210,63,.75); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  #uartCursor { position: absolute; left: 0; top: -.3vh; width: 2px; height: 4vh; background: rgba(255,255,255,.8); transition: transform 1s linear; will-change: transform; }
+  #uartHex { font: .72vw var(--mono); color: rgba(255,210,63,.6); margin-top: .5vh; white-space: nowrap; overflow: hidden; }
+
+  #mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #clock { text-align: center; font: 500 4.6vw/1 var(--mono); letter-spacing: .06em; color: rgba(255,255,255,.82); padding-top: 1.5vh; }
+  #lyrics { position: relative; overflow: hidden; min-width: 0; flex: 1; min-height: 0;
+    -webkit-mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent);
+            mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
+  #lines { position: absolute; left: 0; right: 0; top: 0; transition: transform .6s cubic-bezier(.3,.7,.3,1); will-change: transform; }
+  /* Dim lines are drawn in a dim colour and far ones are not drawn at all: per-line see-through
+     layers and soft shadows over a tall scrolling text are more than the Pi can redraw. */
+  #lines p { font-size: 2.6vw; line-height: 1.25; font-weight: 700; text-align: center; padding: 1.5vh 1vw;
+    color: rgba(255,255,255,.28); transition: color .4s; }
+  #lines.synced p.on { color: #fff; }
+  #lines.synced p.far { visibility: hidden; }
+  #lines.plain { transition: transform 1s linear; }
+  #lines.plain p { font-size: 2vw; font-weight: 500; color: rgba(255,255,255,.85); padding: .7vh 1vw; min-height: 2vh; }
+  #note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 2vh; font-size: 1.6vw; color: rgba(255,255,255,.75); }
+  #note b { font-size: 6vw; opacity: .5; }
+  #note img { width: 17vw; height: 17vw; border-radius: 1vw; }
+  #note strong { font-size: 1.7vw; color: var(--gold); overflow-wrap: anywhere; padding: 0 2vw; }
+  #note code { font: 1.1vw var(--mono); opacity: .6; }
+
+  #side { display: flex; flex-direction: column; min-width: 0; text-align: left; }
+  #side h3 { font: 600 1vw var(--mono); letter-spacing: .25vw; text-transform: uppercase; opacity: .6; margin-bottom: 2vh; display: flex; justify-content: space-between; }
+  #queue { list-style: none; padding: 0; flex: 0 1 auto; overflow: hidden; }
+  /* The team's robot stands in whatever room the queue leaves, and shrinks as it fills up. */
+  #mascot { flex: 1 1 0; min-height: 0; display: flex; justify-content: center; padding: 1vh 0 2vh; --line: rgba(255,210,63,.5); }
+  #mascot svg { height: 100%; max-height: 30vh; overflow: visible; }
+  #mascot path, #mascot rect, #mascot circle { fill: none; stroke: var(--line); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  #mascot .fill { fill: var(--line); }
+  #mascot .led { fill: rgba(255,255,255,.8); stroke: none; animation: led 1.6s steps(2, jump-none) infinite; }
+  #mascot text { fill: var(--line); font: 600 11px var(--mono); letter-spacing: 1.5px; }
+  #mascot .wave { transform-origin: 170px 84px; animation: wave 2.4s ease-in-out infinite; }
+  #mascot .head { transform-origin: 120px 72px; animation: nod 1.2s ease-in-out infinite; }
+  body.paused #mascot .wave, body.paused #mascot .head, body.paused #mascot .led { animation-play-state: paused; }
+  @keyframes wave { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(14deg); } }
+  @keyframes nod { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+  @keyframes led { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+  #queue li { display: flex; gap: 1vw; align-items: center; margin-bottom: 2vh; }
+  #queue img.cover { width: 4.2vw; height: 4.2vw; border-radius: .5vw; object-fit: cover; background: #1a1b24; flex: none; }
+  #queue .box { min-width: 0; }
+  #queue .t { font-size: 1.25vw; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #queue .a { font-size: 1vw; opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #queue .r { font-size: .95vw; color: var(--gold); margin-top: .3vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #queue li.radio { opacity: .6; }
+  #queue li.radio .r { color: #fff; }
+  #queue .empty { font-size: 1.15vw; opacity: .5; display: block; }
+  #join { border-top: 1px solid rgba(255,255,255,.2); padding-top: 2.5vh; font-size: 1.1vw; display: flex; gap: 1.2vw; align-items: center; }
+  #join img { width: 7.5vw; height: 7.5vw; border-radius: .5vw; flex: none; }
+  #join b { display: block; font-size: 1.2vw; margin-top: .6vh; color: var(--gold); overflow-wrap: anywhere; }
+
+  #statusbar { position: fixed; left: 3vw; right: 3vw; bottom: 2.2vh; display: flex; gap: 2vw; font: .85vw var(--mono); color: rgba(255,255,255,.5); white-space: nowrap; }
+  #statusbar b { color: var(--gold); font-weight: 500; }
+  #statusbar .grow { flex: 1; }
+  #toast { position: fixed; left: 50%; bottom: 7vh; transform: translate(-50%, 2vh); opacity: 0; background: #fff; color: #111;
+    padding: 1.5vh 2vw; border-radius: 99vw; font-size: 1.3vw; font-weight: 600; transition: transform .4s, opacity .4s; }
+  #toast.show { transform: translate(-50%, 0); opacity: 1; }
+</style>
+</head>
+<body>
+<div id="bg"></div><div id="shade"></div>
+<svg id="pcb" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice"></svg><div id="pulses"></div>
+<main>
+  <section id="now">
+    <div id="artBox"><img id="art" alt=""><div id="pausedTag">PAUSED</div></div>
+    <h1 id="title" dir="auto"></h1>
+    <h2 id="artist" dir="auto"></h2>
+    <div id="by"></div>
+    <div id="bar"><i></i></div>
+    <div id="times"><span id="tpos"></span><span id="tdur"></span></div>
+    <div id="uart"><svg id="uartSvg" preserveAspectRatio="none"></svg><i id="uartCursor"></i><div id="uartHex"></div></div>
+  </section>
+  <div id="mid">
+    <section id="lyrics"><div id="lines"></div><div id="note"></div></section>
+    <div id="clock"></div>
+  </div>
+  <aside id="side">
+    <h3><span>Up next</span><span id="qcount"></span></h3>
+    <ol id="queue"></ol>
+<div id="mascot"><svg viewBox="0 0 240 300">
+      <g class="head"><path d="M120 22 v-14"/><circle class="fill" cx="120" cy="8" r="4"/>
+        <rect x="88" y="22" width="64" height="50" rx="16"/><path d="M98 44 h44"/>
+        <circle class="fill" cx="108" cy="44" r="4"/><circle class="fill" cx="132" cy="44" r="4"/></g>
+      <path d="M112 72 v10 M128 72 v10"/>
+      <path d="M84 82 h72 l-8 78 h-56 z"/>
+      <rect x="104" y="98" width="32" height="24" rx="3"/><path d="M110 98 v-6 M120 98 v-6 M130 98 v-6 M110 122 v6 M120 122 v6 M130 122 v6"/>
+      <circle class="led" cx="120" cy="110" r="3.5"/>
+      <circle cx="76" cy="90" r="9"/><circle cx="164" cy="90" r="9"/>
+      <path d="M72 98 l-10 44"/><circle cx="60" cy="148" r="6"/><path d="M59 154 l4 40"/><circle cx="64" cy="200" r="7"/>
+      <g class="wave"><path d="M170 84 l24 -34"/><circle cx="197" cy="45" r="6"/><path d="M198 39 l-4 -30"/>
+        <path d="M194 9 l-7 -8 M194 9 l0 -11 M194 9 l7 -8"/></g>
+      <path d="M96 160 h48 v10 h-48 z"/>
+      <path d="M104 170 l-4 44"/><circle cx="99" cy="220" r="6"/><path d="M99 226 l0 40"/><path d="M86 274 h24 v-8 h-12"/>
+      <path d="M136 170 l4 44"/><circle cx="141" cy="220" r="6"/><path d="M141 226 l0 40"/><path d="M130 266 h12 v8 h12 v-8"/>
+      <text x="120" y="294" text-anchor="middle">MENTEE ROBOTICS · EMBEDDED</text>
+    </svg></div>
+    <div id="join"><img id="qr" alt=""><div>Pick the next song at<b id="url"></b></div></div>
+  </aside>
+</main>
+<div id="statusbar"><span>out <b id="sOut">-</b></span><span>vol <b id="sVol">-</b></span><span>radio <b id="sRadio">-</b></span><span id="sLink"></span></div>
+<div id="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+const art = url => url ? "/art?u=" + encodeURIComponent(url) : BLANK;
+const NS = "http://www.w3.org/2000/svg";
+let state = null, base = 0, baseAt = 0, paused = false, shownKey = null, synced = null, plain = false, active = -2, linked = false;
+
+const fmt = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+let shownSecond = -1;
+const now = () => paused || !state || !state.current ? base : base + (performance.now() - baseAt) / 1000;
+// Positions from the jukebox arrive a little late and unevenly. Following each one exactly makes
+// the clock step back and forth, and the lyrics with it; so a position that is ahead is believed
+// at once, one that is slightly behind only pulls gently, and a real jump (new song, pause) is
+// taken as it is.
+function sync(pos, isPaused, jump) {
+  const error = pos - now();
+  if (jump || isPaused || isPaused !== paused || Math.abs(error) > 1.5) { base = pos; shownSecond = -1; }
+  else base = now() + (error > 0 ? error : error * .1);
+  baseAt = performance.now(); paused = isPaused;
+  document.body.classList.toggle("paused", paused && !!(state && state.current));
+}
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) { node.textContent = text; node.dir = "auto"; }
+  return node;
+}
+function svg(tag, attrs) {
+  const node = document.createElementNS(NS, tag);
+  for (const key in attrs) node.setAttribute(key, attrs[key]);
+  return node;
+}
+
+// ---- background: a circuit board with signals running along its traces ----------
+
+// The glow behind everything: the cover shrunk to a few pixels, which the screen-sized stretch
+// turns into soft colour fields.
+function backdrop(src) {
+  const shown = $("bg");
+  if (!src) { shown.style.backgroundImage = ""; return; }
+  const cover = new Image();
+  cover.onload = () => {
+    const small = document.createElement("canvas");
+    small.width = small.height = 12;
+    small.getContext("2d").drawImage(cover, 0, 0, 12, 12);
+    shown.style.backgroundImage = `url("${small.toDataURL()}")`;
+  };
+  cover.src = src;
+}
+
+function drawBoard() {
+  let seed = 0x4d54; // fixed, so the board looks the same after every reload
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  const G = 40, DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  const board = $("pcb"), frag = document.createDocumentFragment(), paths = [];
+  for (let n = 0; n < 34; n++) {
+    let x = Math.round(rnd() * 48) * G, y = Math.round(rnd() * 27) * G, dir = Math.floor(rnd() * 4) * 2;
+    let d = `M${x} ${y}`;
+    const start = [x, y];
+    for (let leg = 0, legs = 3 + Math.floor(rnd() * 4); leg < legs; leg++) {
+      const len = (2 + Math.floor(rnd() * 6)) * G;
+      x = Math.max(0, Math.min(1920, x + DIRS[dir][0] * len)); y = Math.max(0, Math.min(1080, y + DIRS[dir][1] * len));
+      d += ` L${x} ${y}`;
+      dir = (dir + (rnd() < .5 ? 1 : 7)) % 8;
+    }
+    frag.append(svg("path", { d }), svg("circle", { class: "pad", cx: start[0], cy: start[1], r: 6 }), svg("circle", { class: "pad", cx: x, cy: y, r: 6 }));
+    paths.push(d);
+  }
+  for (const [cx, cy, w, h, label] of [[250, 150, 160, 160, "STM32H743"], [1500, 760, 200, 90, "LAN9252"], [980, 950, 140, 70, "TJA1051"], [1650, 180, 120, 120, "DRV8353"]]) {
+    frag.append(svg("rect", { class: "chip", x: cx - w / 2, y: cy - h / 2, width: w, height: h, rx: 6 }));
+    for (let px = cx - w / 2 + 14; px < cx + w / 2 - 6; px += 18) {
+      frag.append(svg("path", { d: `M${px} ${cy - h / 2} v-12 M${px} ${cy + h / 2} v12` }));
+    }
+    const text = svg("text", { x: cx, y: cy + 5, "text-anchor": "middle" }); text.textContent = label;
+    frag.append(text);
+  }
+  // The signals are plain elements moved along the traces by the compositor; inside the
+  // drawing they would have it redrawn on every frame.
+  const pulses = $("pulses");
+  for (let n = 0; n < 9; n++) {
+    const dot = el("i");
+    dot.style.offsetPath = `path("${paths[Math.floor(rnd() * paths.length)]}")`;
+    dot.style.animationDuration = 7 + Math.floor(rnd() * 9) + "s";
+    dot.style.animationDelay = -Math.floor(rnd() * 9) + "s";
+    pulses.append(dot);
+  }
+  // Same fit as the drawing's "slice": cover the screen, centred.
+  const fit = () => pulses.style.setProperty("--fit", Math.max(innerWidth / 1920, innerHeight / 1080));
+  fit(); addEventListener("resize", fit);
+  board.append(frag);
+}
+
+// ---- the title on a UART line -------------------------------------------------------
+
+function drawUart(text) {
+  const bytes = [...new TextEncoder().encode(text)].slice(0, 12);
+  const bits = [1, 1];
+  for (const byte of bytes) { bits.push(0); for (let i = 0; i < 8; i++) bits.push(byte >> i & 1); bits.push(1); }
+  bits.push(1, 1);
+  const box = $("uartSvg");
+  box.setAttribute("viewBox", `0 0 ${bits.length} 10`);
+  let points = "", level = bits[0];
+  bits.forEach((bit, i) => { if (bit !== level || i === 0) points += `${i},${level ? 1 : 9} ${i},${bit ? 1 : 9} `; level = bit; });
+  points += `${bits.length},${level ? 1 : 9}`;
+  box.replaceChildren(svg("polyline", { points }));
+  $("uartHex").textContent = "TX 115200 8N1  " + bytes.map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" ") + (bytes.length === 12 ? " …" : "");
+  return bits.length;
+}
+let uartBits = 0;
+
+// ---- now playing ------------------------------------------------------------------------
+
+function face(item) {
+  if (item.avatar) { const img = el("img", "face"); img.src = item.avatar; return img; }
+  return el("span", "face", item.requester ? item.requester.trim()[0].toUpperCase() : "♪");
+}
+
+function note(parts) {
+  $("note").replaceChildren(...parts);
+}
+
+function showTrack(cur, loading) {
+  synced = null; plain = false; active = -2;
+  const lines = $("lines");
+  lines.replaceChildren(); lines.className = ""; lines.style.transform = ""; delete lines.dataset.key;
+  $("now").style.visibility = cur ? "visible" : "hidden";
+  if (!cur) {
+    backdrop(null);
+    if (loading) {
+      note([el("b", "", "♪"), el("span", "", "Getting"), el("strong", "", `${loading.title} - ${loading.artist}`), el("code", "", "downloading…")]);
+    } else {
+      const qr = el("img"); qr.src = "/qr.svg?" + encodeURIComponent(state.url);
+      note([qr, el("span", "", state.radio ? "Nothing is playing. Scan to pick a song:" : "Radio is off. Scan to pick a song:"), el("strong", "", state.url.replace(/^https?:\/\//, "").replace(/\/$/, ""))]);
+    }
+    return;
+  }
+  $("art").src = art(cur.thumb);
+  backdrop(cur.thumb ? art(cur.thumb) : null);
+  $("title").textContent = cur.title;
+  $("artist").textContent = cur.artist;
+  $("by").className = cur.source;
+  $("by").replaceChildren(face(cur), el("span", "", cur.requester ? "Requested by " + cur.requester : cur.note || "Radio"));
+  $("tdur").textContent = fmt(cur.duration);
+  uartBits = drawUart(cur.title);
+}
+
+function showLyrics(lyr) {
+  const lines = $("lines");
+  const key = lyr.synced ? "synced" : lyr.plain ? "plain" : "none";
+  if (lines.dataset.key === key) return;
+  lines.dataset.key = key;
+  lines.replaceChildren(); active = -2; synced = null; plain = false;
+  if (lyr.synced) {
+    synced = lyr.synced;
+    lines.className = "synced";
+    lines.append(...synced.map(l => el("p", "", l.text || "♪")));
+    note([]);
+  } else if (lyr.plain) {
+    plain = true;
+    lines.className = "plain";
+    lines.append(...lyr.plain.split("\n").map(l => el("p", "", l)));
+    note([]);
+  } else {
+    lines.className = "";
+    note([el("b", "", "♪"), el("span", "", "No lyrics for this one")]);
+  }
+}
+
+function showQueue() {
+  const items = state.queue.map(i => [i, false]);
+  if (state.radio_next) items.push([state.radio_next, true]);
+  const rows = items.slice(0, 6).map(([i, radio]) => {
+    const li = el("li", radio ? "radio" : "");
+    const img = el("img", "cover"); img.src = art(i.thumb);
+    const box = el("div", "box");
+    box.append(el("div", "t", i.title), el("div", "a", i.artist), el("div", "r", i.requester || i.note || "Radio"));
+    li.append(img, box);
+    return li;
+  });
+  if (items.length > 6) rows.push(el("li", "empty", `+ ${items.length - 6} more`));
+  if (!rows.length) rows.push(el("li", "empty", "Queue is empty - your pick plays next."));
+  $("queue").replaceChildren(...rows);
+  $("qcount").textContent = state.queue.length ? state.queue.length + " queued" : "";
+  // The address may wrap after a slash, not in the middle of a word.
+  $("url").replaceChildren(...state.url.replace(/^https?:\/\//, "").replace(/\/$/, "").split("/").flatMap((part, n) => n ? [document.createElement("wbr"), "/" + part] : [part]));
+  if ($("qr").dataset.url !== state.url) { $("qr").dataset.url = state.url; $("qr").src = "/qr.svg?" + encodeURIComponent(state.url); }
+}
+
+function showStatus() {
+  const out = (state.system.outputs.find(o => o.active) || {});
+  $("sOut").textContent = out.kind === "hdmi" ? "HDMI" : out.kind === "analog" ? "AUX" : out.label || "none";
+  $("sVol").textContent = state.volume + "%";
+  const vibe = (state.vibes.find(v => v.id === state.vibe) || {}).name || "on";
+  $("sRadio").textContent = !state.radio ? "off" : state.radio_hours === "0-24" ? vibe : vibe + " " + state.radio_hours + "h";
+}
+
+function onState(next) {
+  // An updated jukebox brings an updated page with it.
+  if (state && next.version !== state.version) { location.reload(); return; }
+  const qid = s => s && s.current && s.current.qid;
+  const jump = qid(next) !== qid(state);
+  state = next;
+  sync(next.pos, next.paused, jump);
+  const cur = next.current, key = cur ? cur.qid : next.loading ? "loading" + next.loading.qid : "idle" + next.radio + next.url;
+  if (key !== shownKey) { shownKey = key; showTrack(cur, next.loading); }
+  if (cur) showLyrics(cur.lyrics);
+  showQueue();
+  showStatus();
+}
+
+function frame() {
+  if (!state || !state.current) return;
+  const pos = now(), dur = state.current.duration || 1, box = $("lyrics"), lines = $("lines");
+  const frac = Math.min(1, pos / dur);
+  const second = Math.floor(pos);
+  if (second !== shownSecond) {
+    shownSecond = second;
+    // Aim one second ahead; the transitions arrive there as the song does.
+    const ahead = paused ? frac : Math.min(1, (pos + 1) / dur);
+    $("tpos").textContent = fmt(pos);
+    $("bar").firstChild.style.transform = `scaleX(${ahead})`;
+    $("uartCursor").style.transform = `translateX(${ahead * $("uartSvg").clientWidth}px)`;
+  }
+  if (synced) {
+    const at = pos + state.lyrics_offset;
+    let idx = -1;
+    while (idx + 1 < synced.length && synced[idx + 1].t <= at) idx++;
+    // A line that has started stays: a small step back of the clock must not undo it.
+    if (idx === active - 1 && at > synced[active].t - .6) idx = active;
+    if (idx === active) return;
+    active = idx;
+    [...lines.children].forEach((p, n) => { p.classList.toggle("on", n === idx); p.classList.toggle("far", Math.abs(n - idx) > 7); });
+    const line = lines.children[Math.max(idx, 0)];
+    const lead = idx < 0 ? box.clientHeight * .12 : 0;
+    lines.style.transform = `translateY(${box.clientHeight / 2 + lead - line.offsetTop - line.offsetHeight / 2}px)`;
+  } else if (plain) {
+    // Untimed text: drift through it at the pace of the song.
+    const through = Math.min(1, Math.max(0, (pos - 8) / Math.max(1, dur - 25)));
+    lines.style.transform = `translateY(${box.clientHeight * .4 - through * lines.scrollHeight}px)`;
+  }
+}
+
+let toastTimer;
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("show"), 6000);
+}
+
+function clock() {
+  const d = new Date();
+  $("clock").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  $("sLink").textContent = linked ? "" : "link down - reconnecting";
+}
+
+let socket = null;
+function connect() {
+  const ws = socket = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { linked = true; clock(); };
+  ws.onmessage = e => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === "state") onState(msg);
+    else if (msg.type === "tick") sync(msg.pos, msg.paused);
+    else if (msg.type === "toast") toast(msg.text);
+  };
+  ws.onclose = () => { linked = false; clock(); setTimeout(connect, 2000); };
+}
+drawBoard();
+connect();
+clock();
+setInterval(frame, 100);
+// Report the drawing rate to the jukebox, so a sluggish TV can be noticed from afar.
+let painted = 0;
+(function count() { painted++; requestAnimationFrame(count); })();
+setInterval(() => {
+  if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: "tv", fps: painted / 10, width: innerWidth * devicePixelRatio, height: innerHeight * devicePixelRatio }));
+  painted = 0;
+}, 10000);
+setInterval(clock, 5000);
+</script>
+</body>
+</html>

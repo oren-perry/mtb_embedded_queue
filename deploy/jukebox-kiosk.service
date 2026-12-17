@@ -1,0 +1,13 @@
+# systemd *user* unit: the TV page, started with the desktop session and restarted by updates.
+[Unit]
+Description=Office Jukebox TV page
+PartOf=graphical-session.target
+After=graphical-session.target jukebox.service
+
+[Service]
+ExecStart=/bin/sh %h/office-jukebox/deploy/kiosk.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

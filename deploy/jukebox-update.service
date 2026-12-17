@@ -1,0 +1,10 @@
+[Unit]
+Description=Office Jukebox update check
+After=network-online.target
+
+[Service]
+Type=oneshot
+# A run that got stuck is ended, so the next check can start.
+TimeoutStartSec=900
+EnvironmentFile=-%h/.config/office-jukebox.env
+ExecStart=/bin/sh %h/office-jukebox/deploy/update.sh
