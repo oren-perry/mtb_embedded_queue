@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Office Jukebox</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #0f0f15; color: #f2f2f5; font: 16px/1.4 system-ui, "Noto Sans", Arial, sans-serif; padding: 16px; }
+  .wrap { max-width: 680px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  header h1 { font-size: 20px; flex: 1; }
+  input { background: #1b1b25; border: 1px solid #2c2c3a; color: inherit; border-radius: 10px; padding: 11px 13px; font: inherit; min-width: 0; }
+  input:focus { outline: 2px solid #ffd23f; outline-offset: -1px; }
+  #name { width: 150px; }
+  #q { width: 100%; font-size: 18px; padding: 14px 16px; }
+  h2 { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; opacity: .55; margin: 26px 0 10px; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 10px; }
+  li:hover { background: #1b1b25; }
+  li img { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; background: #1b1b25; flex: none; }
+  .meta { flex: 1; min-width: 0; text-align: left; }
+  .meta div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t { font-weight: 600; }
+  .a { font-size: 14px; opacity: .65; }
+  .r { font-size: 13px; color: #ffd23f; }
+  button { background: #ffd23f; color: #15130a; border: 0; border-radius: 99px; padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer; flex: none; }
+  button.ghost { background: #2a2a38; color: inherit; }
+  button:disabled { opacity: .5; cursor: default; }
+  #now { background: #1b1b25; border-radius: 14px; padding: 12px; }
+  #now li { padding: 0; }
+  #now li:hover { background: none; }
+  #controls { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  #vol { flex: 1; accent-color: #ffd23f; padding: 0; }
+  #msg { min-height: 22px; margin-top: 8px; font-size: 14px; color: #ffd23f; }
+  .empty { opacity: .5; padding: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Office Jukebox</h1>
+    <input id="name" placeholder="Your name" maxlength="40" autocomplete="name">
+  </header>
+  <input id="q" type="search" placeholder="Song, artist or YouTube link" autocomplete="off" autofocus>
+  <div id="msg"></div>
+  <ul id="results"></ul>
+
+  <h2>Now playing</h2>
+  <div id="now">
+    <ul id="current"></ul>
+    <div id="controls">
+      <button class="ghost" id="pause">Pause</button>
+      <button class="ghost" id="skip">Skip</button>
+      <button id="again" title="Start this song over" style="background:none;color:inherit;opacity:.6;padding:4px 6px;font-weight:400;font-size:13px">↺ Start over</button>
+      <input id="vol" type="range" min="0" max="100" title="Volume">
+    </div>
+  </div>
+
+  <h2>Up next</h2>
+  <ul id="queue"></ul>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+const art = url => url ? "/art?u=" + encodeURIComponent(url) : BLANK;
+let state = null, searchTimer, searchSeq = 0, volumeHeld = false;
+
+try { $("name").value = localStorage.getItem("jukebox-name") || ""; } catch (e) {}
+$("name").oninput = () => { try { localStorage.setItem("jukebox-name", $("name").value); } catch (e) {} };
+
+async function api(method, path, body) {
+  const resp = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data.error || "Something went wrong");
+  return data;
+}
+const say = text => { $("msg").textContent = text || ""; };
+const fmt = s => s ? Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0") : "";
+
+function row(track, sub, action) {
+  const li = document.createElement("li");
+  const img = document.createElement("img"); img.src = art(track.thumb); img.alt = "";
+  const meta = document.createElement("div"); meta.className = "meta";
+  for (const [cls, text] of [["t", track.title], ["a", [track.artist, fmt(track.duration)].filter(Boolean).join(" · ")], ["r", sub]]) {
+    if (!text) continue;
+    const div = document.createElement("div"); div.className = cls; div.dir = "auto"; div.textContent = text;
+    meta.append(div);
+  }
+  li.append(img, meta);
+  if (action) li.append(action);
+  return li;
+}
+
+function button(label, cls, onclick) {
+  const b = document.createElement("button");
+  b.textContent = label; b.className = cls; b.onclick = () => onclick(b);
+  return b;
+}
+
+function empty(text) {
+  const li = document.createElement("li"); li.className = "empty"; li.textContent = text;
+  return li;
+}
+
+async function add(track, btn) {
+  const name = $("name").value.trim();
+  if (!name) { say("Type your name first, so the TV can show who picked it."); $("name").focus(); return; }
+  btn.disabled = true;
+  try {
+    const res = await api("POST", "/api/request", { track, requester: name });
+    clearTimeout(searchTimer); searchSeq++;
+    $("q").value = ""; $("results").replaceChildren();
+    say(`“${res.track.title}” is ${res.position === 1 ? "up next" : "#" + res.position + " in the queue"}.`);
+  } catch (e) { say(e.message); btn.disabled = false; }
+}
+
+$("q").oninput = () => {
+  clearTimeout(searchTimer);
+  const q = $("q").value.trim(), seq = ++searchSeq;
+  if (!q) { $("results").replaceChildren(); say(); return; }
+  searchTimer = setTimeout(async () => {
+    say("Searching…");
+    try {
+      const found = await api("GET", "/api/search?q=" + encodeURIComponent(q));
+      if (seq !== searchSeq) return;
+      say(found.length ? "" : "Nothing found.");
+      $("results").replaceChildren(...found.map(t => row(t, t.album, button("Add", "", b => add(t, b)))));
+    } catch (e) { if (seq === searchSeq) say(e.message); }
+  }, 350);
+};
+
+// Typing anywhere goes to the song search, unless another text field is being filled in.
+document.addEventListener("keydown", e => {
+  const at = document.activeElement, typing = at && (at.tagName === "TEXTAREA" || (at.tagName === "INPUT" && at.type !== "range"));
+  if (e.key.length !== 1 || e.key === " " || e.ctrlKey || e.metaKey || e.altKey || typing) return;
+  $("q").focus();
+});
+
+function render() {
+  const cur = state.current;
+  $("current").replaceChildren(cur ? row(cur, cur.requester ? "Requested by " + cur.requester : cur.note) : empty("Nothing is playing."));
+  $("pause").textContent = state.paused ? "Resume" : "Pause";
+  $("pause").disabled = $("skip").disabled = !cur;
+  if (!volumeHeld) $("vol").value = state.volume;
+  const rows = state.queue.map(i => row(i, i.requester, button("Remove", "ghost", () => api("DELETE", "/api/queue/" + i.qid).catch(e => say(e.message)))));
+  if (state.radio_next) rows.push(row(state.radio_next, state.radio_next.note));
+  $("queue").replaceChildren(...(rows.length ? rows : [empty("Queue is empty - add something!")]));
+}
+
+$("pause").onclick = () => api("POST", "/api/pause", { paused: !state.paused, name: $("name").value.trim() }).catch(e => say(e.message));
+$("again").onclick = () => api("POST", "/api/command", { cmd: "restart" }).catch(e => say(e.message));
+$("skip").onclick = () => api("POST", "/api/skip", { name: $("name").value.trim() }).catch(e => say(e.message));
+$("vol").oninput = () => { volumeHeld = true; };
+$("vol").onchange = () => { volumeHeld = false; api("POST", "/api/volume", { volume: +$("vol").value }).catch(e => say(e.message)); };
+
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = e => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === "state") { state = msg; render(); }
+    else if (msg.type === "tick" && state && state.paused !== msg.paused) { state.paused = msg.paused; render(); }
+    else if (msg.type === "toast") say(msg.text);
+  };
+  ws.onclose = () => setTimeout(connect, 2000);
+}
+connect();
+</script>
+</body>
+</html>

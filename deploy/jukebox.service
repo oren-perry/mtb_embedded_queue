@@ -1,0 +1,16 @@
+# systemd *user* unit: runs inside the desktop session so mpv reaches the HDMI audio sink.
+[Unit]
+Description=Office Jukebox
+After=network-online.target pipewire.service pulseaudio.service
+
+[Service]
+WorkingDirectory=%h/office-jukebox
+EnvironmentFile=-%h/.config/office-jukebox.env
+# YouTube changes often; pick up the newest yt-dlp on every start (ignored when offline).
+ExecStartPre=-%h/.local/bin/uv sync --upgrade-package yt-dlp
+ExecStart=%h/.local/bin/uv run --no-sync python -m jukebox
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

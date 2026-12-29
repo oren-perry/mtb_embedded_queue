@@ -1,0 +1,12 @@
+[project]
+name = "office-jukebox"
+version = "0.1.0"
+description = "Shared office jukebox: song requests, radio fallback, synced lyrics on the TV"
+requires-python = ">=3.11"
+dependencies = [
+    "aiohttp>=3.9",
+    "ytmusicapi>=1.8",
+    "yt-dlp[default]",
+    "slack-bolt>=1.18",
+    "segno>=1.6.6",
+]

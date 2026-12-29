@@ -1,0 +1,9 @@
+[Unit]
+Description=Office Jukebox update check, every few minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

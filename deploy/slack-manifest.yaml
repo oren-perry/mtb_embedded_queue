@@ -1,0 +1,23 @@
+# api.slack.com/apps -> Create New App -> From a manifest. Then:
+#  - Basic Information -> App-Level Tokens: create one with connections:write  (JUKEBOX_SLACK_APP_TOKEN, xapp-...)
+#  - Install App: copy the Bot User OAuth Token                               (JUKEBOX_SLACK_BOT_TOKEN, xoxb-...)
+#  - /invite @Jukebox in the requests channel; its ID goes in JUKEBOX_SLACK_CHANNEL
+display_information:
+  name: Jukebox
+features:
+  bot_user:
+    display_name: Jukebox
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - channels:history
+      - groups:history
+      - chat:write
+      - users:read
+settings:
+  event_subscriptions:
+    bot_events:
+      - message.channels
+      - message.groups
+  socket_mode_enabled: true
